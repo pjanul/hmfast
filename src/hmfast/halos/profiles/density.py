@@ -30,7 +30,7 @@ class B16DensityProfile(DensityProfile):
         \\rho_{\\mathrm{gas,free}}(r)
         = f_b f_{\\mathrm{free}} \\rho_{\\mathrm{crit}}(z) \\, C
         \\left(\\frac{x_{200c}}{x_c}\\right)^{\\gamma}
-        \\left[1 + \\left(\\frac{x_{200c}}{x_c}\\right)^{\\alpha}\\right]^{-\\frac{\\beta+\\gamma}{\\alpha}}
+        \\left[1 + \\left(\\frac{x_{200c}}{x_c}\\right)^{\\alpha}\\right]^{-\\frac{\\beta-\\gamma}{\\alpha}}
         \\tag{1}
 
     where :math:`x_{200c} = r / r_{200c}` and :math:`r_{200c}` has the same
@@ -334,7 +334,7 @@ class B16DensityProfile(DensityProfile):
 
         # Profile Shape Function (Nx, Nm, Nz)
         p_x = (x_200c / xc) ** gamma * (1 + (x_200c / xc) ** alpha) ** (
-            -(beta + gamma) / alpha
+            -(beta - gamma) / alpha
         )
 
         rho_gas = rho0 * rho_crit_z * f_b * f_free * p_x

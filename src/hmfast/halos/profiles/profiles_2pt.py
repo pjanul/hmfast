@@ -15,8 +15,8 @@ def _fourier_2pt_hod(halo_model, profile1, profile2, k, m, z):
     ng1 = jnp.atleast_1d(profile1.ng_bar(halo_model, z))
     ng2 = jnp.atleast_1d(profile2.ng_bar(halo_model, z))
 
-    # Unit-mass NFW satellite profile, shared by both legs.
-    u1 = u2 = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+    # Unit-mass NFW satellite profile of each leg, truncated at its own x_out.
+    u1, u2 = (jnp.reshape(NFWMatterProfile(x_out=p.x_out).fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None] for p in (profile1, profile2))
 
     sat_sat = ns1[None, :, None] * ns2[None, :, None] * u1 * u2
     sat_cen = ns1[None, :, None] * u1 + ns2[None, :, None] * u2
@@ -33,8 +33,8 @@ def _fourier_2pt_cib(halo_model, profile1, profile2, k, m, z):
     ls2 = jnp.reshape(profile2.l_sat(halo_model, m, z), (len(m), len(z)))
     lc2 = jnp.reshape(profile2.l_cen(halo_model, m, z), (len(m), len(z)))
 
-    # Unit-mass NFW satellite profile, shared by both legs.
-    u1 = u2 = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+    # Unit-mass NFW satellite profile of each leg, truncated at its own x_out.
+    u1, u2 = (jnp.reshape(NFWMatterProfile(x_out=p.x_out).fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None] for p in (profile1, profile2))
 
     prefactor = 1.0 / (4.0 * jnp.pi) ** 2
     sat_sat = ls1[None, :, :] * ls2[None, :, :] * u1 * u2

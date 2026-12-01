@@ -96,32 +96,35 @@ class Z07GalaxyHODProfile(GalaxyHODProfile):
     M0 : float
         Satellite cutoff mass :math:`M_0` below which the satellite occupation
         vanishes, in physical :math:`M_{\\odot}`.
+    x_out : float
+        Truncation radius of the NFW satellite profile in units of :math:`r_\\Delta`; ``jnp.inf`` disables
+        the truncation.
     """
 
-    def __init__(self, *, sigma_log10M=0.68, alpha_s=1.30, M1_prime=10**12.87, M_min=10**11.97, M0=0.0):        
-        
+    def __init__(self, *, sigma_log10M=0.68, alpha_s=1.30, M1_prime=10**12.87, M_min=10**11.97, M0=0.0, x_out=1.0):
+        self.x_out = x_out  # satellite NFW truncation radius in units of r_Delta
         self.sigma_log10M, self.alpha_s, self.M1_prime, self.M_min, self.M0  = sigma_log10M, alpha_s, M1_prime, M_min, M0
 
     # --- JAX PyTree Registration ---
 
     def _tree_flatten(self):
         # Dynamic leaves (JAX will track these for gradients/jit) and static metadata (changes will trigger a recompile)
-        leaves = (self.sigma_log10M, self.alpha_s, self.M1_prime, self.M_min, self.M0)
+        leaves = (self.sigma_log10M, self.alpha_s, self.M1_prime, self.M_min, self.M0, self.x_out)
         return (leaves, None)
 
 
     @classmethod
     def _tree_unflatten(cls, aux, leaves):
-        sigma_log10M, alpha_s, M1_prime, M_min, M0 = leaves
-        return cls(sigma_log10M=sigma_log10M, alpha_s=alpha_s, M1_prime=M1_prime, M_min=M_min, M0=M0)
+        sigma_log10M, alpha_s, M1_prime, M_min, M0, x_out = leaves
+        return cls(sigma_log10M=sigma_log10M, alpha_s=alpha_s, M1_prime=M1_prime, M_min=M_min, M0=M0, x_out=x_out)
 
-    def update(self, *, sigma_log10M=None, alpha_s=None, M1_prime=None, M_min=None, M0=None):
+    def update(self, *, sigma_log10M=None, alpha_s=None, M1_prime=None, M_min=None, M0=None, x_out=None):
         """
         Return a new profile instance with updated HOD parameters.
 
         Parameters
         ----------
-        sigma_log10M, alpha_s, M1_prime, M_min, M0 : float, optional
+        sigma_log10M, alpha_s, M1_prime, M_min, M0, x_out : float, optional
             Replacement values for the corresponding class attributes. The mass
             parameters ``M1_prime``, ``M_min``, and ``M0`` are specified in
             physical :math:`M_{\\odot}`. Any argument left as ``None`` keeps its
@@ -141,6 +144,7 @@ class Z07GalaxyHODProfile(GalaxyHODProfile):
             M1_prime if M1_prime is not None else self.M1_prime,
             M_min if M_min is not None else self.M_min,
             M0 if M0 is not None else self.M0,
+            x_out if x_out is not None else self.x_out,
         )
         
         return self._tree_unflatten(treedef, new_leaves)
@@ -297,7 +301,7 @@ class Z07GalaxyHODProfile(GalaxyHODProfile):
         Nc = self.n_cen(halo_model, m)
         ng = jnp.atleast_1d(self.ng_bar(halo_model, z))
 
-        u_m = jnp.reshape(NFWMatterProfile().real(halo_model, r, m, z), (len(r), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile(x_out=self.x_out).real(halo_model, r, m, z), (len(r), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
 
         return jnp.squeeze((1 / ng[None, None, :]) * (Nc[None, :, None] + Ns[None, :, None] * u_m))
 
@@ -335,7 +339,7 @@ class Z07GalaxyHODProfile(GalaxyHODProfile):
         Nc = self.n_cen(halo_model, m)
         ng = jnp.atleast_1d(self.ng_bar(halo_model, z))
 
-        u_m = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile(x_out=self.x_out).fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
 
         u_k = (1 / ng[None, None, :]) * (Nc[None, :, None] + Ns[None, :, None] * u_m)
         return jnp.squeeze(u_k)

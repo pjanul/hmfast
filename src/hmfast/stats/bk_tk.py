@@ -167,7 +167,7 @@ class Bk:
         low-k suppression factor.
     """
 
-    def __init__(self, *, include_1h=True, include_2h=True, include_3h=True, k_damp=0.01):
+    def __init__(self, *, include_1h=True, include_2h=True, include_3h=True, k_damp=0.0):
         """
         Parameters
         ----------
@@ -177,9 +177,9 @@ class Bk:
             Whether :meth:`bk_tot` includes the 2-halo term.
         include_3h : bool, default True
             Whether :meth:`bk_tot` includes the 3-halo term.
-        k_damp : float, default 0.01
+        k_damp : float, default 0.0
             Damping wavenumber in :math:`\\mathrm{Mpc}^{-1}` for :meth:`bk_1h`'s
-            low-k suppression factor.
+            low-k suppression factor; ``0`` disables it.
         """
         self.include_1h = include_1h
         self.include_2h = include_2h

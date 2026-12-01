@@ -43,7 +43,7 @@ class Pk:
         and 2-halo regimes in :meth:`pk_tot`; ``1.0`` recovers a plain sum.
     """
 
-    def __init__(self, *, include_1h=True, include_2h=True, k_damp=0.01, alpha_smooth=1.0):
+    def __init__(self, *, include_1h=True, include_2h=True, k_damp=0.0, alpha_smooth=1.0):
         """
         Parameters
         ----------
@@ -51,9 +51,9 @@ class Pk:
             Whether :meth:`pk_tot` includes the 1-halo term.
         include_2h : bool, default True
             Whether :meth:`pk_tot` includes the 2-halo term.
-        k_damp : float, default 0.01
+        k_damp : float, default 0.0
             Damping wavenumber in :math:`\\mathrm{Mpc}^{-1}` for :meth:`pk_1h`'s
-            low-k suppression factor.
+            low-k suppression factor; ``0`` disables it.
         alpha_smooth : float, default 1.0
             HMcode-style exponent smoothing the transition between the
             1-halo and 2-halo regimes in :meth:`pk_tot`; ``1.0`` recovers a

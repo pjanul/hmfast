@@ -18,7 +18,7 @@ from .pk import Pk as _Pk
 
 def _pair_pk(halo_model, tracer_a, tracer_b):
     """Halo-model power spectrum of a tracer pair, the reference of any redshift-space distortion term."""
-    pk = _Pk(k_damp=0.01)
+    pk = _Pk()
     return lambda k, z: (pk.pk_1h(halo_model, k, z, tracer_a.profile, tracer_b.profile)
                          + pk.pk_2h(halo_model, k, z, tracer_a.profile, tracer_b.profile))
 

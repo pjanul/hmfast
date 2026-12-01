@@ -190,7 +190,7 @@ def lambertw(x, k=0, max_steps=5):
 
 
 def log_interp1d_extrap(x, xp, fp, windows=(0.2, 1.0), high_degree=1):
-    """
+    r"""
     Interpolate positive 1D data in log-log space and extrapolate least-squares fits over the end windows: of
     :math:`\ln f = a + b x^2` below ``xp[0]``, the leading correction to a constant as :math:`x \to 0`, and of
     :math:`\ln f` as a polynomial of degree ``high_degree`` in :math:`\ln x` above ``xp[-1]``.
@@ -223,8 +223,15 @@ def log_interp1d_extrap(x, xp, fp, windows=(0.2, 1.0), high_degree=1):
     c_hi = np.linalg.pinv(np.vander(log_xp[hi], high_degree + 1)) @ log_fp[hi]
 
     log_x = jnp.log(x)
-    log_f = jnp.where(x < xp[0], c_lo[0] + c_lo[1] * x**2,
-                      jnp.where(x > xp[-1], jnp.polyval(c_hi, log_x), jnp.interp(log_x, log_xp, log_fp)))
+    step = np.diff(log_xp)
+    if np.allclose(step, step[0], rtol=1e-6, atol=0.0):
+        # Log-uniform xp: compute the bracketing index directly instead of a binary search, which is slow under vmap.
+        t = jnp.clip((log_x - log_xp[0]) / step[0], 0.0, len(log_xp) - 1.0)
+        i = jnp.clip(jnp.floor(t).astype(int), 0, len(log_xp) - 2)
+        inner = log_fp[i] + (t - i) * (log_fp[i + 1] - log_fp[i])
+    else:
+        inner = jnp.interp(log_x, log_xp, log_fp)
+    log_f = jnp.where(x < xp[0], c_lo[0] + c_lo[1] * x**2, jnp.where(x > xp[-1], jnp.polyval(c_hi, log_x), inner))
     return jnp.exp(log_f)
 
 

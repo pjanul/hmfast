@@ -139,37 +139,41 @@ class S12CIBProfile(CIBProfile):
         Dimensionless pivot redshift :math:`z_p` above which :math:`\\Phi(z)` saturates.
     M_min : float
         Minimum halo mass :math:`M_{\\min}` entering the central and satellite terms in physical :math:`M_\\odot`.
+    x_out : float
+        Truncation radius of the NFW satellite profile in units of :math:`r_\\Delta`; ``jnp.inf`` disables
+        the truncation.
     """
     def __init__(self, nu, *, L0=6.4e-8, alpha=0.36, beta=1.75, gamma=1.7,
                  T0=24.4, M_eff=10**12.6, sigma2_LM=0.5, 
-                 delta=3.6, z_p=1e100, M_min=10**11.5):
+                 delta=3.6, z_p=1e100, M_min=10**11.5, x_out=1.0):
 
         self.nu = nu
+        self.x_out = x_out  # satellite NFW truncation radius in units of r_Delta
         self.L0, self.alpha, self.beta, self.gamma = L0, alpha, beta, gamma
         self.T0, self.M_eff, self.sigma2_LM = T0, M_eff, sigma2_LM
         self.delta, self.z_p, self.M_min = delta, z_p, M_min
 
     def _tree_flatten(self):
         leaves = (self.nu, self.L0, self.alpha, self.beta, self.gamma, self.T0, 
-                  self.M_eff, self.sigma2_LM, self.delta, self.z_p, self.M_min)
+                  self.M_eff, self.sigma2_LM, self.delta, self.z_p, self.M_min, self.x_out)
         return (leaves, None)
         
 
     @classmethod
     def _tree_unflatten(cls, aux, leaves):
-        nu, L0, alpha, beta, gamma, T0, M_eff, sigma2_LM, delta, z_p, M_min = leaves
+        nu, L0, alpha, beta, gamma, T0, M_eff, sigma2_LM, delta, z_p, M_min, x_out = leaves
         return cls(nu, L0=L0, alpha=alpha, beta=beta, gamma=gamma, T0=T0, M_eff=M_eff, sigma2_LM=sigma2_LM,
-                   delta=delta, z_p=z_p, M_min=M_min)
+                   delta=delta, z_p=z_p, M_min=M_min, x_out=x_out)
 
     def update(self, *, nu=None, L0=None, alpha=None, beta=None, gamma=None,
                T0=None, M_eff=None, sigma2_LM=None, 
-               delta=None, z_p=None, M_min=None):
+               delta=None, z_p=None, M_min=None, x_out=None):
         """
         Return a new profile instance with updated Shang CIB parameters.
 
         Parameters
         ----------
-        nu, L0, alpha, beta, gamma, T0, M_eff, sigma2_LM, delta, z_p, M_min : float, optional
+        nu, L0, alpha, beta, gamma, T0, M_eff, sigma2_LM, delta, z_p, M_min, x_out : float, optional
             Replacement values for the corresponding class attributes. Any argument left as ``None`` keeps its current value.
 
         Returns
@@ -192,6 +196,7 @@ class S12CIBProfile(CIBProfile):
             delta if delta is not None else self.delta,
             z_p if z_p is not None else self.z_p,
             M_min if M_min is not None else self.M_min,
+            x_out if x_out is not None else self.x_out,
         )
         
         return self._tree_unflatten(treedef, new_leaves)
@@ -483,7 +488,7 @@ class S12CIBProfile(CIBProfile):
 
         ls = jnp.reshape(self.l_sat(halo_model, m, z), (len(m), len(z)))
         lc = jnp.reshape(self.l_cen(halo_model, m, z), (len(m), len(z)))
-        u_m = jnp.reshape(NFWMatterProfile().real(halo_model, r, m, z), (len(r), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile(x_out=self.x_out).real(halo_model, r, m, z), (len(r), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
 
         sat_term = (1 / (4 * jnp.pi)) * (ls[None, :, :] * u_m)
         # The central galaxy is a Dirac delta at r=0, not a constant radial offset.
@@ -519,7 +524,7 @@ class S12CIBProfile(CIBProfile):
 
         ls = jnp.reshape(self.l_sat(halo_model, m, z), (len(m), len(z)))
         lc = jnp.reshape(self.l_cen(halo_model, m, z), (len(m), len(z)))
-        u_m = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile(x_out=self.x_out).fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
 
         sat_term = (1 / (4 * jnp.pi)) * (ls[None, :, :] * u_m)
         cen_term = jnp.broadcast_to((1 / (4 * jnp.pi)) * lc[None, :, :], sat_term.shape)
@@ -662,10 +667,14 @@ class M21CIBProfile(CIBProfile):
         provided, the Planck template in the auxiliary data files is used, which
         covers :math:`0 \\leq z \\leq 10.22` and :math:`90 \\leq \\nu \\leq 3000` GHz;
         :math:`S_\\nu` is NaN outside the tabulated grid.
+    x_out : float
+        Truncation radius of the NFW satellite profile in units of :math:`r_\\Delta`; ``jnp.inf`` disables
+        the truncation.
     """
     def __init__(self, nu, *, eta_max=0.4028, z_c=1.5, tau=1.204, f_sub=0.134, 
-                 M_min=10**11.5, M_eff=10**12.6, sigma2_LM=0.5, s_nu=None):
+                 M_min=10**11.5, M_eff=10**12.6, sigma2_LM=0.5, s_nu=None, x_out=1.0):
         self.nu = nu
+        self.x_out = x_out  # satellite NFW truncation radius in units of r_Delta
         self.eta_max, self.z_c, self.tau, self.f_sub = eta_max, z_c, tau, f_sub
         self.M_min, self.M_eff, self.sigma2_LM = M_min, M_eff, sigma2_LM
         self.s_nu = s_nu # Passed from Tracer
@@ -682,24 +691,24 @@ class M21CIBProfile(CIBProfile):
     def _tree_flatten(self):
         # s_nu is a leaf, not aux: pytree aux must be hashable, which an array is not.
         leaves = (self.nu, self.eta_max, self.z_c, self.tau, self.f_sub,
-                  self.M_min, self.M_eff, self.sigma2_LM, self.s_nu)
+                  self.M_min, self.M_eff, self.sigma2_LM, self.s_nu, self.x_out)
         return (leaves, None)
 
     @classmethod
     def _tree_unflatten(cls, aux, leaves):
-        nu, eta_max, z_c, tau, f_sub, M_min, M_eff, sigma2_LM, s_nu = leaves
+        nu, eta_max, z_c, tau, f_sub, M_min, M_eff, sigma2_LM, s_nu, x_out = leaves
         return cls(nu, eta_max=eta_max, z_c=z_c, tau=tau, f_sub=f_sub, M_min=M_min, M_eff=M_eff,
-                   sigma2_LM=sigma2_LM, s_nu=s_nu)
+                   sigma2_LM=sigma2_LM, s_nu=s_nu, x_out=x_out)
 
 
     def update(self, *, nu=None, eta_max=None, z_c=None, tau=None, f_sub=None,
-               M_min=None, M_eff=None, sigma2_LM=None, s_nu=None):
+               M_min=None, M_eff=None, sigma2_LM=None, s_nu=None, x_out=None):
         """
         Return a new profile instance with updated CIB parameters.
 
         Parameters
         ----------
-        nu, eta_max, z_c, tau, f_sub, M_min, M_eff, sigma2_LM : float, optional
+        nu, eta_max, z_c, tau, f_sub, M_min, M_eff, sigma2_LM, x_out : float, optional
             Replacement values for the corresponding class attributes. Any argument left as ``None`` keeps its current value.
         s_nu : tuple, optional
             New tabulated spectral template :math:`(z, \\nu, S_\\nu)`. If None, s_nu is unchanged.
@@ -721,6 +730,7 @@ class M21CIBProfile(CIBProfile):
             M_eff if M_eff is not None else self.M_eff,
             sigma2_LM if sigma2_LM is not None else self.sigma2_LM,
             s_nu if s_nu is not None else self.s_nu,
+            x_out if x_out is not None else self.x_out,
         )
 
         return self._tree_unflatten(treedef, new_leaves)
@@ -1004,7 +1014,7 @@ class M21CIBProfile(CIBProfile):
 
         ls = jnp.reshape(self.l_sat(halo_model, m, z), (len(m), len(z)))
         lc = jnp.reshape(self.l_cen(halo_model, m, z), (len(m), len(z)))
-        u_m = jnp.reshape(NFWMatterProfile().real(halo_model, r, m, z), (len(r), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile(x_out=self.x_out).real(halo_model, r, m, z), (len(r), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
 
         sat_term = (1 / (4 * jnp.pi)) * (ls[None, :, :] * u_m)
         # The central galaxy is a Dirac delta at r=0, not a constant radial offset.
@@ -1041,7 +1051,7 @@ class M21CIBProfile(CIBProfile):
 
         ls = jnp.reshape(self.l_sat(halo_model, m, z), (len(m), len(z)))
         lc = jnp.reshape(self.l_cen(halo_model, m, z), (len(m), len(z)))
-        u_m = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile(x_out=self.x_out).fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
 
         sat_term = (1 / (4 * jnp.pi)) * (ls[None, :, :] * u_m)
         cen_term = jnp.broadcast_to((1 / (4 * jnp.pi)) * lc[None, :, :], sat_term.shape)

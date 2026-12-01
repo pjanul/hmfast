@@ -269,10 +269,10 @@ class TestNFWMatterProfile:
         assert jnp.isclose(u_k, 1.0, atol=1e-3)
 
     # NFWMatterProfile has no parameters -- it is a trivially empty pytree that still round-trips.
-    def test_pytree_roundtrip_empty_leaves(self, hm200c):
+    def test_pytree_roundtrip_x_out_leaf(self, hm200c):
         nfw = NFWMatterProfile()
         leaves, treedef = jax.tree_util.tree_flatten(nfw)
-        assert leaves == []
+        assert leaves == [1.0]  # the truncation radius is the only leaf
         rt = jax.tree_util.tree_unflatten(treedef, leaves)
         assert jnp.allclose(
             rt.real(hm200c, 0.1, 1e13, 0.5), nfw.real(hm200c, 0.1, 1e13, 0.5)

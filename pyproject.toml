@@ -45,6 +45,7 @@ docs = [
     "sphinx",
     "sphinx-rtd-theme",
     "numpydoc",
+    "myst-nb",
     "mcfit==0.0.22",
 ]
 

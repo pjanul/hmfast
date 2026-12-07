@@ -27,6 +27,7 @@ Key features include:
 
     installation
     quickstart
+    tutorials/index
 
 
 .. toctree::

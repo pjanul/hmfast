@@ -15,10 +15,15 @@ extensions = [
     "sphinx.ext.intersphinx",
     "numpydoc",
     "sphinx.ext.mathjax",
+    "myst_nb",
 ]
 
 templates_path = ["_templates"]
-exclude_patterns = ["_build"]
+exclude_patterns = ["_build", "**.ipynb_checkpoints"]
+
+# Tutorial notebooks are rendered from their saved outputs, never executed during the build
+nb_execution_mode = "off"
+myst_enable_extensions = ["dollarmath", "amsmath"]
 
 autosummary_generate = True
 autosummary_imported_members = False

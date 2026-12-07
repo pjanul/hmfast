@@ -334,7 +334,7 @@ class B16DensityProfile(DensityProfile):
 
         # Profile Shape Function (Nx, Nm, Nz)
         p_x = (x_200c / xc) ** gamma * (1 + (x_200c / xc) ** alpha) ** (
-            -(beta - gamma) / alpha
+            -(beta + gamma) / alpha
         )
 
         rho_gas = rho0 * rho_crit_z * f_b * f_free * p_x
@@ -372,10 +372,12 @@ class B16DensityProfile(DensityProfile):
         halo_model_200c = halo_model.update(mass_def=mass_def_200c)
         r_com = r_delta * (1.0 + z)[None, :]
 
-        # Sampled a hair inside each node so a node sitting exactly on x_out is not lost to round-off in real().
-        x = np.logspace(np.log10(self.x_range[0]), np.log10(self.x_range[1]), self.n_x)
-        f = jnp.reshape(self.real(halo_model_200c, x[:, None, None] * (1.0 - 1e-12) * r_com[None], m_200c, z), (len(x), len(m), len(z)))
-        return jnp.squeeze(r_com**3 * hankel_transform(x, f, k[:, None, None] * r_com[None], self.x_out))
+        # Grid in x / x_end ending at 1 (x_end = x_out, or x_range[1] without a cut), so any cut lies exactly on the last node
+        x_end = jnp.minimum(self.x_out, self.x_range[1])
+        y = np.logspace(np.log10(self.x_range[0] / self.x_range[1]), 0.0, self.n_x)
+        # Sampled a hair inside each node so the last node, on x_out, is not lost to round-off in real().
+        f = jnp.reshape(self.real(halo_model_200c, (x_end * y)[:, None, None] * (1.0 - 1e-12) * r_com[None], m_200c, z), (len(y), len(m), len(z)))
+        return jnp.squeeze((x_end * r_com) ** 3 * hankel_transform(y, f, k[:, None, None] * r_com[None] * x_end, 1.0))
 
 
 jax.tree_util.register_pytree_node(

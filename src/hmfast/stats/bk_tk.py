@@ -57,9 +57,11 @@ def _check_bk_inputs(k1, k2, mu12):
 # theta in [0, pi], evaluating the tree-level trispectrum kernel of
 # Takada & Hu (2013), Eq. 30 (arXiv:1302.6994).
 def _theta_quadrature(n_theta):
-    """cos(theta) nodes and weights (summing to 1) of an n_theta-point Gauss-Legendre average over theta in [0, pi]."""
+    """cos(theta) nodes and weights (summing to 1) of an n_theta-point average over theta in [0, pi]: Gauss-Legendre in
+    t with theta = pi (1 - t^3), which clusters nodes at theta = pi, where |k + k'| -> 0 makes P_lin non-analytic."""
     x, w = np.polynomial.legendre.leggauss(n_theta)
-    return np.cos(0.5 * np.pi * (x + 1.0)), 0.5 * w
+    t = 0.5 * (x + 1.0)
+    return np.cos(np.pi * (1.0 - t**3)), 1.5 * t**2 * w
 
 
 

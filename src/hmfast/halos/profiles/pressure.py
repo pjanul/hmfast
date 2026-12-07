@@ -280,9 +280,13 @@ class GNFWPressureProfile(PressureProfile):
         # Eq. (2), times P0, shape (N_m, N_z).
         P_tilde = self.P0 * 1.65 * (h / 0.7) ** 2 * E[None, :] ** (8 / 3) * (m_tilde * h / (0.7 * 3e14)) ** (2 / 3 + self.alpha_P) * (h / 0.7) ** self.P0_hexp
 
-        x = np.logspace(np.log10(self.x_range[0]), np.log10(self.x_range[1]), self.n_x)
+        # Grid in x / x_end ending at 1 (x_end = x_out, or x_range[1] without a cut), so any cut lies exactly on the last node
+        x_end = jnp.minimum(self.x_out, self.x_range[1])
+        y = np.logspace(np.log10(self.x_range[0] / self.x_range[1]), 0.0, self.n_x)
+        x = x_end * y
         r_com = r_tilde * (1.0 + z)[None, :]  # comoving
-        u = hankel_transform(x, ((self.c500 * x) ** (-self.gamma) * (1 + (self.c500 * x) ** self.alpha) ** ((self.gamma - self.beta) / self.alpha))[:, None, None], k[:, None, None] * r_com[None], self.x_out)
+        shape = (self.c500 * x) ** (-self.gamma) * (1 + (self.c500 * x) ** self.alpha) ** ((self.gamma - self.beta) / self.alpha)
+        u = x_end**3 * hankel_transform(y, shape[:, None, None], k[:, None, None] * r_com[None] * x_end, 1.0)
         return jnp.squeeze(P_tilde * r_com**3 * u)
 
 
@@ -631,9 +635,11 @@ class B12PressureProfile(PressureProfile):
         r_com = jnp.reshape(mass_def_200c.r_delta(halo_model.cosmology, m200c, z), (len(m), len(z))) * (1.0 + z)[None, :]
 
         # Sampled a hair inside each node so a node sitting exactly on x_out is not lost to round-off in real().
-        x = np.logspace(np.log10(self.x_range[0]), np.log10(self.x_range[1]), self.n_x)
-        f = jnp.reshape(self.real(halo_model, x[:, None, None] * (1.0 - 1e-12) * r_com[None], m, z), (len(x), len(m), len(z)))
-        return jnp.squeeze(r_com**3 * hankel_transform(x, f, k[:, None, None] * r_com[None], self.x_out))
+        # Grid in x / x_end ending at 1 (x_end = x_out, or x_range[1] without a cut), so any cut lies exactly on the last node
+        x_end = jnp.minimum(self.x_out, self.x_range[1])
+        y = np.logspace(np.log10(self.x_range[0] / self.x_range[1]), 0.0, self.n_x)
+        f = jnp.reshape(self.real(halo_model, (x_end * y)[:, None, None] * (1.0 - 1e-12) * r_com[None], m, z), (len(y), len(m), len(z)))
+        return jnp.squeeze((x_end * r_com) ** 3 * hankel_transform(y, f, k[:, None, None] * r_com[None] * x_end, 1.0))
 
 
 jax.tree_util.register_pytree_node(

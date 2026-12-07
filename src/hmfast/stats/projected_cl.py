@@ -13,7 +13,6 @@ import numpy as np
 from hmfast.tracers.cmb_lensing import CMBLensingTracer
 from hmfast.utils import gauss_legendre_nodes_weights
 
-jax.config.update("jax_enable_x64", True)
 
 
 # ------------------------------------------------------------------
@@ -53,7 +52,7 @@ def _halo_model_z(cosmology, z):
 
 def _dispatch_by_ell(l, l_limber, nonlimber_fn, limber_fn):
     """Route each multipole to the non-Limber (l < l_limber) or Limber (l >= l_limber) engine."""
-    l_arr = jnp.atleast_1d(jnp.asarray(l, dtype=jnp.float64))
+    l_arr = jnp.atleast_1d(jnp.asarray(l, dtype=float))
 
     # l_limber is a plain scalar, so this resolves at trace time and leaves l traceable.
     if float(l_limber) <= 0.0:
@@ -69,7 +68,7 @@ def _dispatch_by_ell(l, l_limber, nonlimber_fn, limber_fn):
     idx_low = [i for i, li in enumerate(l_vals) if li < l_limber]
     idx_high = [i for i, li in enumerate(l_vals) if li >= l_limber]
 
-    result = jnp.zeros(len(l_vals), dtype=jnp.float64)
+    result = jnp.zeros(len(l_vals), dtype=float)
     if idx_low:
         low_idx = jnp.array(idx_low)
         result = result.at[low_idx].set(jnp.atleast_1d(nonlimber_fn(l_arr[low_idx])))
@@ -120,7 +119,7 @@ def _hankel_A_table(l_arr, p, der_bessel):
 
 def _f_ell(l, der_angles):
     """Angular prefactor f_l^(a): 1, l(l+1), or sqrt((l+2)!/(l-2)!), exact to l=10 and in its (l+1/2)^2 expansion above."""
-    l = jnp.asarray(l, dtype=jnp.float64)
+    l = jnp.asarray(l, dtype=float)
     if der_angles == 0:
         return jnp.ones_like(l)
     if der_angles == 1:
@@ -133,7 +132,7 @@ def _f_ell(l, der_angles):
 
 
 def _nonlimber_cl(cosmology, tracer1, tracer2, l, z_range, *, linear, mass_integral, z_fid, n_fft, n_interp, bias,
-                  window, n_k):
+                  window):
     """Non-Limber Cl of P(k; z1, z2) = P(k, z_fid) D_1(k, z1) D_2(k, z2), with D = sqrt(P(k, z) / P(k, z_fid)).
 
     mass_integral(tracer, k, z) further multiplies each D for the halo-model 2-halo term; if None,
@@ -147,7 +146,7 @@ def _nonlimber_cl(cosmology, tracer1, tracer2, l, z_range, *, linear, mass_integ
         D = jnp.sqrt(P_z / P_zfid)
         return D if mass_integral is None else D * mass_integral(tracer, k, _halo_model_z(cosmology, z)[0])
 
-    l_arr = jnp.atleast_1d(jnp.asarray(l, dtype=jnp.float64))
+    l_arr = jnp.atleast_1d(jnp.asarray(l, dtype=float))
     z_min, z_max = jnp.asarray(z_range[0]), jnp.asarray(z_range[1])
 
     # Widen the range (never narrow) to each tracer's own support, since each Delta_l is projected separately.
@@ -167,7 +166,7 @@ def _nonlimber_cl(cosmology, tracer1, tracer2, l, z_range, *, linear, mass_integ
     # Lowest k: _K_TAIL_TOL**(1/4) times the turn-on k = (l_min + 1/2) / chi_max, below the P(k) grid if need be.
     k_lo = jnp.minimum(_K_TAIL_TOL ** 0.25 * (jnp.min(l_arr) + 0.5) / chi_max, k_grid[0])
     # Integrated on its own grid, not the P(k) nodes: Delta_l(k) oscillates faster than the P(k) grid resolves.
-    k_fine = jnp.geomspace(k_lo, k_grid[-1], n_k)
+    k_fine = jnp.geomspace(k_lo, k_grid[-1], cosmology.n_k)
     k_max = k_fine[-1]
 
     # FFTLog chi grid spans 3 decades below and 2 above the kernels (SwiftCl's margins), zero outside their support.
@@ -349,9 +348,9 @@ def _limber_cl(cosmology, tracer1, tracer2, l, z_range, n_z, pk_fn, linear_bias=
 # Public entry points
 # ------------------------------------------------------------------
 
-@partial(jax.jit, static_argnames=("n_z", "l_limber", "n_fft", "n_interp", "fftlog_bias", "window", "n_k"))
+@partial(jax.jit, static_argnames=("n_z", "l_limber", "n_fft", "n_interp", "fftlog_bias", "window"))
 def cl(pk, halo_model, l, tracer1, tracer2=None, *, n_z=100, l_limber=0.0,
-       z_fid=0.0, n_fft=512, n_interp=200, fftlog_bias=0.1, window=0.2, n_k=1024):
+       z_fid=0.0, n_fft=512, n_interp=200, fftlog_bias=0.1, window=0.2):
     """
     Halo-model angular power spectrum :math:`C_\\ell` between two tracers.
 
@@ -416,9 +415,6 @@ def cl(pk, halo_model, l, tracer1, tracer2=None, *, n_z=100, l_limber=0.0,
     window : float, default 0.2
         SwiftCl parameter, only used below ``l_limber``. Fraction of
         high-frequency FFTLog modes tapered to suppress ringing.
-    n_k : int, default 1024
-        SwiftCl parameter, only used below ``l_limber``. Number of
-        log-spaced wavenumbers in the :math:`k` integral.
 
     Returns
     -------
@@ -447,7 +443,7 @@ def cl(pk, halo_model, l, tracer1, tracer2=None, *, n_z=100, l_limber=0.0,
             i11 = lambda t, k, z: jnp.reshape(halo_model.mass_integral(k, z, t.profile, bias_order=1), (len(k), len(z)))
             out = out + jnp.atleast_1d(_nonlimber_cl(cosmology, tracer1, tracer2, l_low, z_range, linear=True,
                                                      mass_integral=i11, z_fid=z_fid, n_fft=n_fft, n_interp=n_interp,
-                                                     bias=fftlog_bias, window=window, n_k=n_k))
+                                                     bias=fftlog_bias, window=window))
         if pk.include_1h:
             out = out + jnp.atleast_1d(_limber_cl(cosmology, tracer1, tracer2, l_low, z_range, n_z, halo_pk(True, False)))
         return out
@@ -459,9 +455,9 @@ def cl(pk, halo_model, l, tracer1, tracer2=None, *, n_z=100, l_limber=0.0,
     )
 
 
-@partial(jax.jit, static_argnames=("n_z", "linear", "l_limber", "n_fft", "n_interp", "fftlog_bias", "window", "n_k"))
+@partial(jax.jit, static_argnames=("n_z", "linear", "l_limber", "n_fft", "n_interp", "fftlog_bias", "window"))
 def cl_linbias(cosmology, l, tracer1, tracer2=None, *, n_z=100, linear=True,
-               l_limber=0.0, z_fid=0.0, n_fft=512, n_interp=200, fftlog_bias=0.1, window=0.2, n_k=1024):
+               l_limber=0.0, z_fid=0.0, n_fft=512, n_interp=200, fftlog_bias=0.1, window=0.2):
     """
     Angular power spectrum :math:`C_\\ell` between two linearly biased tracers.
 
@@ -526,9 +522,6 @@ def cl_linbias(cosmology, l, tracer1, tracer2=None, *, n_z=100, linear=True,
     window : float, default 0.2
         SwiftCl parameter, only used below ``l_limber``. Fraction of
         high-frequency FFTLog modes tapered to suppress ringing.
-    n_k : int, default 1024
-        SwiftCl parameter, only used below ``l_limber``. Number of
-        log-spaced wavenumbers in the :math:`k` integral.
 
     Returns
     -------
@@ -541,8 +534,7 @@ def cl_linbias(cosmology, l, tracer1, tracer2=None, *, n_z=100, linear=True,
     return _dispatch_by_ell(
         l, l_limber,
         lambda l_low: _nonlimber_cl(cosmology, tracer1, tracer2, l_low, z_range, linear=linear, mass_integral=None,
-                                    z_fid=z_fid, n_fft=n_fft, n_interp=n_interp, bias=fftlog_bias, window=window,
-                                    n_k=n_k),
+                                    z_fid=z_fid, n_fft=n_fft, n_interp=n_interp, bias=fftlog_bias, window=window),
         lambda l_high: _limber_cl(cosmology, tracer1, tracer2, l_high, z_range, n_z,
                                   lambda k, z: cosmology.pk(k, z, linear=linear), linear_bias=True),
     )

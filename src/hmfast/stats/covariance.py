@@ -245,10 +245,9 @@ def cov_cng(tk, halo_model, l1, l2, tracer1, tracer2=None, tracer3=None, tracer4
             (l1.size, l2.size),
         )
 
-        kernels = kernel12[:, None] * kernel34[None, :]  # (N_l1, N_l2)
         weight = jnp.squeeze(hm.cosmology.comoving_volume_element(z_i) / chi ** 8)
-
-        return T * (kernels * weight)
+        # Kernels multiply T one at a time: their product with the weight alone underflows float32 (y^4 / chi^8)
+        return T * kernel12[:, None] * kernel34[None, :] * weight
 
     integrand = jax.vmap(get_cov_slice)(z, kernels12, kernels34)  # (Nz, N_l1, N_l2)
     cov = jnp.sum(integrand * z_gl_w[:, None, None], axis=0) / (4.0 * jnp.pi * f_sky)
@@ -428,13 +427,11 @@ def cov_ssc(pk, halo_model, l1, l2, tracer1, tracer2=None, tracer3=None, tracer4
             hm, k2, z_i, tracer3.profile, tracer4.profile, include_1h=pk.include_1h, include_2h=pk.include_2h,
             needs_counterterm1=ct3, needs_counterterm2=ct4,
         ), (l2.size,))  # (N_l2,)
-        response_outer = response1[:, None] * response2[None, :]  # (N_l1, N_l2)
-
-        kernels = kernel12[:, None] * kernel34[None, :]  # (N_l1, N_l2)
         sigma2_b_i = jnp.squeeze(sigma2_b_fn(z_i))
         weight = jnp.squeeze(hm.cosmology.comoving_volume_element(z_i) / chi ** 6)
 
-        return response_outer * (kernels * weight * sigma2_b_i)
+        # Each kernel multiplies its own response first: the kernel product with the weight alone underflows float32
+        return (response1 * kernel12)[:, None] * (response2 * kernel34)[None, :] * (weight * sigma2_b_i)
 
     # No 1/(4*pi*f_sky) prefactor: the footprint enters only through sigma2_b.
     integrand = jax.vmap(get_cov_slice)(z, kernels12, kernels34)  # (Nz, N_l1, N_l2)

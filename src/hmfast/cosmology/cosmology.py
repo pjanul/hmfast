@@ -9,7 +9,6 @@ from mcfit import TophatVar
 
 from hmfast.utils import Const, gauss_legendre_nodes_weights
 
-jax.config.update("jax_enable_x64", True)
 
 
 _FUNCTION_NAMES = ("hubble_parameter", "pk_linear", "angular_diameter_distance", "pk_nonlinear", "growth_factor")
@@ -146,7 +145,7 @@ class Cosmology:
     >>> cosmo = Cosmology(hubble, my_pk, my_da, my_pknl, my_growth, H0=70.0)
     """
     _STATIC = ("_functions", "k_range", "n_k", "ncdm_mode", "z_max_pk")
-    _SETTINGS = ("ncdm_mode",)
+    _SETTINGS = ("ncdm_mode", "n_k")
     _deg_ncdm = 1  # number of massive neutrino states of mass m_ncdm each
 
     def __init__(self, hubble_parameter, pk_linear, angular_diameter_distance, pk_nonlinear, growth_factor, *,
@@ -257,7 +256,7 @@ class Cosmology:
         ----------
         **changes
             New values, by name, for any parameter in :attr:`params` (e.g. ``H0=70.0``), or for the
-            setting ``ncdm_mode``; None leaves a value unchanged.
+            settings ``ncdm_mode`` and ``n_k``; None leaves a value unchanged.
 
         Returns
         -------
@@ -281,6 +280,8 @@ class Cosmology:
             raise TypeError(self._not_parameters(unknown))
         if settings.get("ncdm_mode") not in (None, "cb", "m"):
             raise ValueError(f'ncdm_mode must be "cb" or "m", got {settings["ncdm_mode"]!r}.')
+        if settings.get("n_k") is not None:
+            settings["n_k"] = int(settings["n_k"])  # static: equal settings, equal treedefs
         children, aux_data = self._tree_flatten()
         obj = self._tree_unflatten(aux_data, children)
         for name, value in settings.items():
@@ -566,7 +567,7 @@ class Cosmology:
         def rho_nu(zp1):
             if not has_nu:
                 return 0.0 * zp1
-            y = p["m_ncdm"] * Const.eV / (Const.k_B * p["T_ncdm"] * T_cmb * zp1)
+            y = p["m_ncdm"] * (Const.eV / Const.k_B) / (p["T_ncdm"] * T_cmb * zp1)  # eV/k_B formed in Python: its square underflows in float32
             return self._deg_ncdm * 7.0 / 8.0 * p["T_ncdm"] ** 4 * rho_photons * zp1**4 * _fermi_dirac_energy(y)
 
         zp1 = 1.0 + jnp.asarray(z)

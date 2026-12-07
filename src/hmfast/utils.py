@@ -345,7 +345,7 @@ def hankel_transform(x, f, q, x_out=jnp.inf):
 
     # Log-trapezoid end weight at the truncation point, clipped to the grid edge; O(h^2) instead of O(h).
     s = jnp.log(jnp.minimum(x_out, x[-1]) / x[0]) / h
-    s = jnp.where(jnp.abs(s - jnp.round(s)) < 1e-6, jnp.round(s), s)
+    s = jnp.where(jnp.abs(s - jnp.round(s)) < 64 * jnp.finfo(s.dtype).eps * jnp.maximum(s, 1.0) / h, jnp.round(s), s)
     i = col(jnp.arange(len(x)))
     w = jnp.where(i < jnp.floor(s), 1.0, jnp.where(i == jnp.floor(s), 0.5 + s - jnp.floor(s), 0.0))
     moment = h * w * col(x) ** 3 * f

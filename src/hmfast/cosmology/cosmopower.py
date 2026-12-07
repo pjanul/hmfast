@@ -53,7 +53,7 @@ class _EmulatorLoader:
             np.lib.format.read_magic(arr)
             np.lib.format.read_array_header_1_0(arr)
             fpz = _NoTFUnpickler(arr).load().item()
-        as_jnp = lambda x: jnp.asarray(x, dtype=jnp.float64)
+        as_jnp = lambda x: jnp.asarray(x, dtype=float)
         self.parameters = list(fpz["parameters"])
         self.n_layers = fpz["n_layers"]
         self.parameters_mean, self.parameters_std = as_jnp(fpz["param_train_mean"]), as_jnp(fpz["param_train_std"])
@@ -370,6 +370,9 @@ class CosmoPowerCosmology(Cosmology):
         Every set is flat (``Omega_k`` = 0) with ``wa`` = 0, ``T_cmb`` = 2.7255 K and ``T_ncdm`` = 0.71611.
     ncdm_mode : {"cb", "m"}
         As in :class:`~hmfast.cosmology.Cosmology`.
+    n_k : int or None
+        Number of log-spaced wavenumbers over the emulators' range used for :math:`\\sigma(M)` and other
+        :math:`k` integrals (default None, the emulators' own grid: 1000 for ``ede:v2`` and ``ede:v3``, 500 otherwise).
     extrapolate_k : bool
         If True (default), :math:`P(k)` is extrapolated beyond the emulators' wavenumber range by its ratio to
         the Eisenstein & Hu (1998) no-wiggle shape, fitted at the edges; if False, it is NaN there.
@@ -387,7 +390,7 @@ class CosmoPowerCosmology(Cosmology):
     def __init__(self, emulator_set="ede:v3", *,
                  H0=68.0, omega_cdm=0.12, omega_b=0.02246576, A_s=2.1053e-9, n_s=0.965, tau=0.0544,
                  m_ncdm=None, N_ur=None, w0=None, f_ede=None, z_c=None, theta_i=None, r=None,
-                 ncdm_mode="cb", extrapolate_k=True, extrapolate_z=False):
+                 ncdm_mode="cb", n_k=None, extrapolate_k=True, extrapolate_z=False):
         if emulator_set not in _SETS:
             raise ValueError(f"Unknown emulator set {emulator_set!r}. Allowed: {', '.join(_SETS)}.")
         emu = replace(_SETS[emulator_set], extrapolate_z=extrapolate_z, extrapolate_k=extrapolate_k)
@@ -395,8 +398,8 @@ class CosmoPowerCosmology(Cosmology):
                      m_ncdm=m_ncdm, N_ur=N_ur, w0=w0, f_ede=f_ede, z_c=z_c, theta_i=theta_i, r=r)
         given = {n: v for n, v in named.items() if v is not None}
         k = emu.k_grid()[0]
-        self._setup({n: given.get(n, emu.fiducial(n)) for n in emu.names}, emu, (k[0], k[-1]), len(k), ncdm_mode,
-                    emu.z_max_pk)
+        self._setup({n: given.get(n, emu.fiducial(n)) for n in emu.names}, emu, (k[0], k[-1]),
+                    len(k) if n_k is None else n_k, ncdm_mode, emu.z_max_pk)
         unknown = [n for n in given if n not in emu.names]
         if unknown:
             raise TypeError(self._not_parameters(unknown))

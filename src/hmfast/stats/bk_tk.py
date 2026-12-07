@@ -62,33 +62,6 @@ def _theta_quadrature(n_theta):
     return np.cos(0.5 * np.pi * (x + 1.0)), 0.5 * w
 
 
-@partial(jax.jit, static_argnums=2)
-def _X3(k, kp, n_theta):
-    """
-    Closed-form, angle-averaged tree-level F3-type kernel entering the
-    "1113" diagram of the 4-halo trispectrum, following Eq. 30 of
-    Takada & Hu (2013). Depends only on the ratio r = kp/k.
-
-    ``k``, ``kp`` : (Nk,), (Nkp,) independent arrays, broadcast into an
-    (Nk, Nkp) grid of pairs. Returns an (Nk, Nkp) array, not squeezed --
-    this is only ever used as an internal building block of ``Tk.tk_4h``.
-    """
-    r = kp[None, :] / k[:, None]              # (Nk, Nkp)
-    cth, wgt = _theta_quadrature(n_theta)
-    cth, wgt = cth[None, None, :], wgt[None, None, :]   # (1, 1, N_theta)
-
-    r_b = r[:, :, None]  # (Nk, Nkp, 1)
-    kr = _ksum(k[:, None, None], kp[None, :, None], cth)  # (Nk, Nkp, N_theta)
-    intd = (
-        (5.0 * r_b + (7.0 - 2.0 * r_b ** 2) * cth) / (1.0 + r_b ** 2 + 2.0 * r_b * cth)
-        * (3.0 / 7.0 * r_b + 0.5 * (1.0 + r_b ** 2) * cth + 4.0 / 7.0 * r_b * cth ** 2)
-    )
-    intd = jnp.where(kr == 0.0, 0.0, intd)
-
-    isotropized = jnp.sum(intd * wgt, axis=2)  # (Nk, Nkp)
-    return -7.0 / 4.0 * (1.0 + r ** 2) + isotropized
-
-
 
 # Shared angle-averaging helper for the Tk kernels
 
@@ -946,9 +919,11 @@ class Tk:
         P_u = jnp.reshape(hm.cosmology.pk(k_us, z_arr, linear=True), (nu, 1, nz))
         P_v = jnp.reshape(hm.cosmology.pk(k_vs, z_arr, linear=True), (1, nv, nz))
 
-        # "1113" diagram (tree-level F3-type kernel), symmetrized k_u <-> k_v
-        X_uv = _X3(k_us, k_vs, self.n_theta)[:, :, None]                            # (Nu, Nv, 1)
-        X_vu = jnp.swapaxes(_X3(k_vs, k_us, self.n_theta), 0, 1)[:, :, None]        # (Nu, Nv, 1)
+        # "1113" diagram, symmetrized k_u <-> k_v: angle average of the Takada & Hu (2013) Eq. 30 kernel, exact in r = k_v/k_u
+        r = jnp.stack([k_vs[None, :] / k_us[:, None], k_us[:, None] / k_vs[None, :]])  # (2, Nu, Nv): r, then the swapped legs
+        r_lo, r_hi = jnp.minimum(r, 1.0), jnp.maximum(r, 1.0)  # both branches stay finite, so gradients do too
+        X_uv, X_vu = jnp.where(r <= 1.0, -3.0 * r_lo**2 * (9.0 - r_lo**2) / 14.0,
+                               -2.25 * r_hi**2 + 9.0 / 7.0 - 0.75 / r_hi**2)[..., None]  # each (Nu, Nv, 1)
         t1113 = 4.0 / 9.0 * P_u ** 2 * P_v * X_uv + 4.0 / 9.0 * P_v ** 2 * P_u * X_vu
 
         # "1122" diagram (two F2-type vertices), symmetrized k_u <-> k_v
